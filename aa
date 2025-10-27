@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Finance Control — Dashboard</title>
+  <meta name="description" content="Sistema de finanças pessoal com Supabase — Dashboard" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Supabase JS (ESM via CDN) -->
+  <script type="module">import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm');</script>
+
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#94a3b8; --accent:#45a049; --glass: rgba(255,255,255,0.03);
+      --success: #16a34a; --danger:#ef4444; --glass-2: rgba(255,255,255,0.02);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background:linear-gradient(180deg,#071224 0%, #081426 60%); color:#e6eef8;}
+    .container{max-width:1100px;margin:36px auto;padding:20px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+    .brand{display:flex;align-items:center;gap:12px}
+    .logo{width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#2f8f3a);display:flex;align-items:center;justify-content:center;font-weight:700}
+    h1{font-size:20px;margin:0}
+    .muted{color:var(--muted);font-size:13px}
+
+    /* layout */
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:18px}
+
+    /* sidebar */
+    .sidebar{background:linear-gradient(180deg,var(--card),#071424);padding:18px;border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,0.6)}
+    .profile{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+    .avatar{width:56px;height:56px;border-radius:12px;background:var(--glass);display:flex;align-items:center;justify-content:center;font-weight:700}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--glass);border:1px solid rgba(255,255,255,0.03);cursor:pointer}
+    .btn.primary{background:linear-gradient(90deg,var(--accent),#3f8b3b);color:white;border:none}
+    .link{background:none;border:none;color:var(--muted);cursor:pointer;padding:8px;border-radius:8px}
+
+    /* main */
+    .main-card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:18px;border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,0.5)}
+    .cards{display:flex;gap:12px;margin-bottom:14px}
+    .card{flex:1;padding:14px;border-radius:10px;background:var(--glass-2);}
+    .card h3{margin:0;font-size:13px;color:var(--muted)}
+    .card .amount{font-size:22px;margin-top:8px}
+
+    /* transaction form */
+    form.row{display:flex;gap:8px;align-items:center}
+    input, select{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:inherit;outline:none}
+    input::placeholder{color:var(--muted)}
+    .transactions{margin-top:14px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.03);font-size:14px}
+    .tx-type.in{color:var(--success)}
+    .tx-type.out{color:var(--danger)}
+
+    /* login overlay */
+    .overlay{position:fixed;inset:0;background:linear-gradient(180deg,rgba(2,6,23,0.6),rgba(2,6,23,0.85));display:flex;align-items:center;justify-content:center}
+    .auth{width:420px;background:linear-gradient(180deg,#07142a,#041224);padding:22px;border-radius:12px}
+    .auth h2{margin:0 0 8px}
+    .auth p{margin:0 0 18px;color:var(--muted)}
+    .auth form{display:grid;gap:10px}
+
+    footer{margin-top:22px;color:var(--muted);font-size:13px;text-align:center}
+
+    @media(max-width:900px){.grid{grid-template-columns:1fr}.sidebar{order:2}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">FC</div>
+        <div>
+          <h1>Finance Control</h1>
+          <div class="muted">Dashboard Pessoal • Profissional</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div id="userEmail" class="muted">—</div>
+        <button id="btnSignOut" class="btn" style="display:none">Sair</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <aside class="sidebar main-card">
+        <div class="profile">
+          <div class="avatar" id="avatar">J</div>
+          <div>
+            <div id="profileName">Convidado</div>
+            <div class="muted" id="profileSince">Não conectado</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px">
+          <button id="openAdd" class="btn primary" style="width:100%">+ Nova transação</button>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-bottom:12px">
+          <button id="filterAll" class="btn">Todos</button>
+          <button id="filterIn" class="btn">Entradas</button>
+          <button id="filterOut" class="btn">Saídas</button>
+        </div>
+
+        <div style="margin-top:18px">
+          <div class="muted">Categorias</div>
+          <ul style="padding-left:0;list-style:none;margin-top:8px">
+            <li class="muted">• Alimentação</li>
+            <li class="muted">• Transporte</li>
+            <li class="muted">• Lazer</li>
+            <li class="muted">• Moradia</li>
+            <li class="muted">• Salário</li>
+          </ul>
+        </div>
+
+        <div style="margin-top:18px">
+          <div class="muted">Configurações</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <button id="btnExport" class="btn">Exportar CSV</button>
+            <button id="btnClearLocal" class="btn">Limpar cache local</button>
+          </div>
+        </div>
+
+      </aside>
+
+      <main>
+        <div class="main-card">
+          <div class="cards">
+            <div class="card">
+              <h3>Saldo</h3>
+              <div class="amount" id="balance">R$ 0,00</div>
+            </div>
+            <div class="card">
+              <h3>Entradas (mês)</h3>
+              <div class="amount" id="income">R$ 0,00</div>
+            </div>
+            <div class="card">
+              <h3>Saídas (mês)</h3>
+              <div class="amount" id="expenses">R$ 0,00</div>
+            </div>
+          </div>
+
+          <!-- add form -->
+          <div style="margin-bottom:12px">
+            <form id="txForm" class="row" onsubmit="return false">
+              <select id="txType" required>
+                <option value="entrada">Entrada</option>
+                <option value="saida">Saída</option>
+              </select>
+              <input id="txDesc" placeholder="Descrição" />
+              <input id="txAmount" placeholder="Valor (ex: 25.50)" inputmode="decimal" />
+              <input id="txDate" type="date" />
+              <select id="txCategory">
+                <option>Alimentação</option>
+                <option>Transporte</option>
+                <option>Lazer</option>
+                <option>Moradia</option>
+                <option>Salário</option>
+              </select>
+              <button id="btnAddTx" class="btn primary">Adicionar</button>
+            </form>
+          </div>
+
+          <div style="display:flex;gap:18px;align-items:flex-start">
+            <div style="flex:1">
+              <div class="transactions main-card">
+                <h3 style="margin-top:0">Transações</h3>
+                <div id="txListWrap">
+                  <table id="txTable">
+                    <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Tipo</th><th>Valor</th><th></th></tr></thead>
+                    <tbody id="txList"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div style="width:320px">
+              <div class="main-card" style="padding:12px">
+                <h3 style="margin-top:0">Distribuição</h3>
+                <canvas id="pieChart" width="300" height="220"></canvas>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <footer>Pronto para deploy na Vercel • Backend: Supabase</footer>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Auth overlay -->
+  <div id="authOverlay" class="overlay">
+    <div class="auth">
+      <h2>Entrar no Finance Control</h2>
+      <p>Use seu email para criar uma conta ou entrar.</p>
+      <form id="authForm">
+        <input id="email" type="email" placeholder="Email" required />
+        <input id="password" type="password" placeholder="Senha (mín 6 chars)" required />
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button id="btnSignIn" class="btn primary">Entrar / Registrar</button>
+          <button id="btnGuest" class="btn" type="button">Entrar como convidado</button>
+        </div>
+        <div id="authMsg" class="muted" style="margin-top:10px"></div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm'
+  // ----- CONFIG -----
+  // IMPORTANT: Do NOT hardcode your anon key in a public repo. For local testing replace the two values below.
+  // When deploying to Vercel, set SUPABASE_URL and SUPABASE_ANON_KEY as Environment Variables and Vercel injects them.
+  const SUPABASE_URL = window.__env && window.__env.SUPABASE_URL || 'https://jorwtlxlrorzronombnf.supabase.co'
+  const SUPABASE_ANON_KEY = window.__env && window.__env.SUPABASE_ANON_KEY || 'YeyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impvcnd0bHhscm9yenJvbm9tYm5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE1NjQ2NjcsImV4cCI6MjA3NzE0MDY2N30.Z4xNsadOkME2qevyuwwwd2b6Yj0ClAUy9hKJNjaBpGI'
+
+  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{persistSession:true}})
+
+  // ----- Helpers -----
+  const $ = id => document.getElementById(id)
+  const formatCurrency = v => {
+    if (v == null) return 'R$ 0,00'
+    return new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'}).format(Number(v))
+  }
+
+  // ----- UI elements -----
+  const authOverlay = $('authOverlay')
+  const authForm = $('authForm')
+  const emailIn = $('email')
+  const passIn = $('password')
+  const authMsg = $('authMsg')
+  const btnSignIn = $('btnSignIn')
+  const btnGuest = $('btnGuest')
+  const btnSignOut = $('btnSignOut')
+  const userEmail = $('userEmail')
+  const profileName = $('profileName')
+  const profileSince = $('profileSince')
+  const avatar = $('avatar')
+
+  const txForm = $('txForm')
+  const txType = $('txType')
+  const txDesc = $('txDesc')
+  const txAmount = $('txAmount')
+  const txDate = $('txDate')
+  const txCategory = $('txCategory')
+  const btnAddTx = $('btnAddTx')
+  const txList = $('txList')
+
+  const balanceEl = $('balance')
+  const incomeEl = $('income')
+  const expensesEl = $('expenses')
+
+  const filterAll = $('filterAll')
+  const filterIn = $('filterIn')
+  const filterOut = $('filterOut')
+  const openAdd = $('openAdd')
+  const btnExport = $('btnExport')
+  const btnClearLocal = $('btnClearLocal')
+
+  // Chart
+  const pieCtx = document.getElementById('pieChart').getContext('2d')
+  let pieChart = new Chart(pieCtx, {type:'doughnut', data:{labels:[], datasets:[{data:[]}]}, options:{plugins:{legend:{position:'bottom'}}}})
+
+  // ----- State -----
+  let currentUser = null
+  let txs = []
+  let currentFilter = 'all'
+
+  // ----- Auth logic -----
+  async function handleAuth(email, password){
+    authMsg.textContent = 'Autenticando...'
+    try{
+      // Try sign in, if fails, sign up
+      const {data: signInData, error: signInError} = await supabase.auth.signInWithPassword({email, password})
+      if (signInError){
+        // try sign up
+        const {data: signUpData, error: signUpError} = await supabase.auth.signUp({email, password})
+        if (signUpError){ authMsg.textContent = 'Erro: ' + signUpError.message; return }
+        currentUser = signUpData.user
+      } else {
+        currentUser = signInData.user
+      }
+      authMsg.textContent = 'Conectado'
+      authOverlay.style.display = 'none'
+      onUserChanged(currentUser)
+    }catch(e){authMsg.textContent = 'Erro inesperado'}
+  }
+
+  btnSignIn.addEventListener('click', (ev)=>{ev.preventDefault(); handleAuth(emailIn.value.trim(), passIn.value)})
+  btnGuest.addEventListener('click', async ()=>{
+    // Guest: no auth, but still display overlay closed. We'll use anon access (not recommended for multi-user)
+    authOverlay.style.display = 'none'
+    currentUser = {id: 'guest', email: 'convidado@local'}
+    onUserChanged(currentUser)
+  })
+
+  btnSignOut.addEventListener('click', async ()=>{
+    await supabase.auth.signOut()
+    currentUser = null
+    authOverlay.style.display = ''
+    userEmail.textContent = '—'
+    profileName.textContent = 'Convidado'
+    profileSince.textContent = 'Não conectado'
+    btnSignOut.style.display = 'none'
+  })
+
+  // react to auth state changes
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (session && session.user){
+      currentUser = session.user
+      onUserChanged(currentUser)
+    }
+  })
+
+  function onUserChanged(user){
+    if (!user) return
+    userEmail.textContent = user.email || 'convidado'
+    profileName.textContent = (user.email && user.email.split('@')[0]) || 'Usuário'
+    profileSince.textContent = user.aud ? 'Conta ativa' : 'Convidado'
+    avatar.textContent = profileName.textContent.charAt(0).toUpperCase()
+    btnSignOut.style.display = user.id !== 'guest' ? 'inline-flex' : 'none'
+    fetchTransactions()
+    subscribeRealtime()
+  }
+
+  // ----- Transactions (Supabase) -----
+  async function fetchTransactions(){
+    if (!currentUser) return
+    // If guest, fetch nothing from DB (or use localStorage fallback)
+    if (currentUser.id === 'guest'){
+      const local = JSON.parse(localStorage.getItem('fc_local_txs')||'[]')
+      txs = local
+      renderTxs()
+      return
+    }
+
+    const {data, error} = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('user_id', currentUser.id)
+      .order('date', {ascending:false})
+
+    if (error){ console.error(error); return }
+    txs = data.map(d=>({...d, amount: Number(d.amount)}))
+    renderTxs()
+  }
+
+  async function addTransaction(obj){
+    if (!currentUser) return
+    const payload = {
+      user_id: currentUser.id === 'guest' ? null : currentUser.id,
+      type: obj.type,
+      category: obj.category,
+      description: obj.description,
+      amount: obj.amount,
+      date: obj.date,
+    }
+
+    if (currentUser.id === 'guest'){
+      // save locally
+      const local = JSON.parse(localStorage.getItem('fc_local_txs')||'[]')
+      local.unshift({...payload, id: 'loc_' + Date.now(), created_at: new Date().toISOString()})
+      localStorage.setItem('fc_local_txs', JSON.stringify(local))
+      txs = local
+      renderTxs()
+      return
+    }
+
+    const {data, error} = await supabase.from('transactions').insert([payload]).select()
+    if (error){ console.error(error); alert('Erro ao gravar: '+error.message); return }
+    // refresh list
+    fetchTransactions()
+  }
+
+  async function deleteTx(id){
+    if (!confirm('Remover transação?')) return
+    if (currentUser && currentUser.id === 'guest'){
+      const local = JSON.parse(localStorage.getItem('fc_local_txs')||'[]')
+      const filtered = local.filter(t=>t.id !== id)
+      localStorage.setItem('fc_local_txs', JSON.stringify(filtered))
+      txs = filtered
+      renderTxs()
+      return
+    }
+    const {error} = await supabase.from('transactions').delete().eq('id', id)
+    if (error){ console.error(error); return }
+    fetchTransactions()
+  }
+
+  // Realtime subscription to transactions table for updates
+  let subscription = null
+  function subscribeRealtime(){
+    if (subscription) return
+    try{
+      subscription = supabase
+        .channel('public:transactions')
+        .on('postgres_changes', {event:'INSERT', schema:'public', table:'transactions'}, payload => { fetchTransactions() })
+        .on('postgres_changes', {event:'DELETE', schema:'public', table:'transactions'}, payload => { fetchTransactions() })
+        .subscribe()
+    }catch(e){console.warn('Realtime não disponível', e)}
+  }
+
+  // ----- Render -----
+  function renderTxs(){
+    // filter
+    let filtered = txs.slice()
+    if (currentFilter === 'entrada') filtered = filtered.filter(t=>t.type==='entrada')
+    if (currentFilter === 'saida') filtered = filtered.filter(t=>t.type==='saida')
+
+    txList.innerHTML = ''
+    let totalIn = 0, totalOut = 0
+    const categoryMap = {}
+
+    for (const t of filtered){
+      const tr = document.createElement('tr')
+      const d = new Date(t.date)
+      tr.innerHTML = `
+        <td>${d.toLocaleDateString('pt-BR')}</td>
+        <td>${t.description||'-'}</td>
+        <td>${t.category||'-'}</td>
+        <td class="tx-type ${t.type==='entrada'?'in':'out'}">${t.type==='entrada'?'Entrada':'Saída'}</td>
+        <td>${formatCurrency(t.amount)}</td>
+        <td><button class="btn" data-id="${t.id}">Remover</button></td>
+      `
+      txList.appendChild(tr)
+      tr.querySelector('button').addEventListener('click', ()=>deleteTx(t.id))
+
+      if (t.type==='entrada') totalIn += Number(t.amount)
+      else totalOut += Number(t.amount)
+
+      // categories
+      categoryMap[t.category] = (categoryMap[t.category]||0) + Number(t.amount)
+    }
+
+    balanceEl.textContent = formatCurrency(totalIn - totalOut)
+    incomeEl.textContent = formatCurrency(totalIn)
+    expensesEl.textContent = formatCurrency(totalOut)
+
+    // update chart
+    const labels = Object.keys(categoryMap)
+    const data = labels.map(k=>categoryMap[k])
+    pieChart.data.labels = labels
+    pieChart.data.datasets[0].data = data
+    pieChart.update()
+  }
+
+  // ----- UI interactions -----
+  btnAddTx.addEventListener('click', async (ev)=>{
+    ev.preventDefault()
+    const obj = {
+      type: txType.value,
+      description: txDesc.value.trim(),
+      category: txCategory.value,
+      amount: parseFloat(txAmount.value.replace(',','.')||0),
+      date: txDate.value || new Date().toISOString().slice(0,10)
+    }
+    if (!obj.amount || isNaN(obj.amount)){ alert('Informe um valor válido'); return }
+    await addTransaction(obj)
+    // clear
+    txDesc.value=''; txAmount.value=''; txDate.value='';
+  })
+
+  filterAll.addEventListener('click', ()=>{currentFilter='all'; renderTxs()})
+  filterIn.addEventListener('click', ()=>{currentFilter='entrada'; renderTxs()})
+  filterOut.addEventListener('click', ()=>{currentFilter='saida'; renderTxs()})
+  openAdd.addEventListener('click', ()=>{ window.scrollTo({top:document.body.scrollHeight, behavior:'smooth'}) })
+
+  btnExport.addEventListener('click', ()=>{
+    // export filtered as CSV
+    const rows = [['date','description','category','type','amount']]
+    for (const t of txs) rows.push([t.date,t.description,t.category,t.type,t.amount])
+    const csv = rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')
+    const blob = new Blob([csv],{type:'text/csv'})
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a'); a.href = url; a.download = 'transactions.csv'; a.click(); URL.revokeObjectURL(url)
+  })
+
+  btnClearLocal.addEventListener('click', ()=>{ if(confirm('Limpar cache local?')){ localStorage.removeItem('fc_local_txs'); fetchTransactions() } })
+
+  // On load: show auth overlay
+  window.addEventListener('load', async ()=>{
+    // Attempt to restore session
+    const { data } = await supabase.auth.getSession()
+    if (data.session && data.session.user){ currentUser = data.session.user; onUserChanged(currentUser); authOverlay.style.display = 'none'; }
+    else { authOverlay.style.display = '' }
+  })
+
+  </script>
+</body>
+</html>
